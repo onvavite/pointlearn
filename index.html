@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>PointLearn — Point your camera and learn what you see</title>
+<meta name="description" content="Point your camera at anything — a rock, a plant, a building, a machine — and learn what you're looking at. Vision AI powered by Pollinations.">
+<script defer src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#fff8ec; --ink:#191918; --ink-soft:#4a4842; --line:#191918;
+    --green:#1e9e6a; --green-soft:#d9f2e6; --amber:#ffb000; --pink:#ff6b9d;
+    --blue:#2b6cff; --violet:#7c5cff; --card:#fffdf6; --shadow:5px 5px 0 var(--ink);
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{-webkit-text-size-adjust:100%;}
+  body{background:var(--paper); color:var(--ink); font-family:'JetBrains Mono',ui-monospace,monospace; line-height:1.55; padding:0 0 40px;}
+  body::before{content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background-image:radial-gradient(rgba(25,25,24,.07) 1px, transparent 1px); background-size:22px 22px;}
+  header,main,footer{position:relative; z-index:1; max-width:680px; margin:0 auto; padding:0 16px;}
+  header{padding-top:28px; text-align:center;}
+  .lens{width:92px; height:92px; margin:0 auto 14px; display:block;}
+  h1{font-family:'Press Start 2P',monospace; font-size:clamp(22px,6vw,32px); line-height:1.35; letter-spacing:1px;}
+  h1 .rb{background:linear-gradient(90deg,#ff5f6d,#ffb000,#1e9e6a,#2b6cff,#7c5cff); -webkit-background-clip:text; background-clip:text; color:transparent;}
+  .mast-sub{margin-top:14px; font-size:15px; color:var(--ink-soft);}
+  .mast-sub b{color:var(--ink);}
+  .rainbow{height:8px; margin:18px auto 4px; max-width:420px;
+    background:linear-gradient(90deg,#ff5f6d,#ffb000,#1e9e6a,#2b6cff,#7c5cff); border:2px solid var(--ink); box-shadow:3px 3px 0 var(--ink);}
+  .card{background:var(--card); border:2px solid var(--ink); box-shadow:var(--shadow); padding:16px; margin-top:22px;}
+  .card-head{display:flex; justify-content:space-between; align-items:baseline; gap:8px; border-bottom:2px dashed #c9c2ae; padding-bottom:8px; margin-bottom:12px;}
+  .card-head h2{font-family:'Press Start 2P',monospace; font-size:12px; line-height:1.5;}
+  .num{font-size:11px; font-weight:800; color:var(--ink-soft); white-space:nowrap;}
+  .hint{font-size:13px; color:var(--ink-soft); margin-bottom:10px;}
+  .hint b{color:var(--ink);}
+  #connStatus{font-size:13px; margin-top:10px; font-weight:700;}
+  #connStatus.on{color:var(--green);}
+  #connectCard.lit{outline:3px solid var(--green); outline-offset:2px;}
+  #connectCard.need{outline:3px solid #ff5f6d; outline-offset:2px; animation:shake .4s;}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+  /* viewfinder */
+  .viewfinder{position:relative; background:#111; border:2px solid var(--ink); box-shadow:var(--shadow); overflow:hidden; aspect-ratio:4/3;}
+  .viewfinder video,.viewfinder img.shot{width:100%; height:100%; object-fit:cover; display:block; background:#111;}
+  .viewfinder .placeholder{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:#fff8ec; text-align:center; padding:20px;}
+  .viewfinder .placeholder .big{font-family:'Press Start 2P',monospace; font-size:13px; line-height:1.8;}
+  .corner{position:absolute; width:26px; height:26px; border:4px solid #fff; z-index:2; pointer-events:none;}
+  .corner.tl{top:10px; left:10px; border-right:0; border-bottom:0;}
+  .corner.tr{top:10px; right:10px; border-left:0; border-bottom:0;}
+  .corner.bl{bottom:10px; left:10px; border-right:0; border-top:0;}
+  .corner.br{bottom:10px; right:10px; border-left:0; border-top:0;}
+  .live-dot{position:absolute; top:14px; left:50%; transform:translateX(-50%); z-index:2; background:#111; color:#fff; font-size:11px; font-weight:800; padding:3px 10px; border:2px solid #fff; display:none; align-items:center; gap:6px;}
+  .live-dot i{width:8px; height:8px; border-radius:50%; background:#ff3b30; display:inline-block; animation:blink 1.2s infinite;}
+  @keyframes blink{50%{opacity:.25}}
+  .live-dot.show{display:flex;}
+  .cam-buttons{display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;}
+  button{font-family:'JetBrains Mono',monospace; font-weight:800; cursor:pointer; border:2px solid var(--ink); background:#fff; color:var(--ink); padding:11px 14px; font-size:14px; box-shadow:3px 3px 0 var(--ink); transition:transform .06s, box-shadow .06s;}
+  button:active{transform:translate(2px,2px); box-shadow:1px 1px 0 var(--ink);}
+  button:disabled{opacity:.5; cursor:not-allowed;}
+  button.primary{background:var(--green); color:#fff; flex:1; min-width:170px; font-size:15px;}
+  button.ghost{background:#fff;}
+  button.small{padding:8px 10px; font-size:12px;}
+  .seg{display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;}
+  .seg button{padding:8px 11px; font-size:12px; box-shadow:2px 2px 0 var(--ink);}
+  .seg button.on{background:var(--ink); color:var(--paper);}
+  label{display:block; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; margin-top:14px;}
+  select{width:100%; margin-top:8px; font-family:'JetBrains Mono',monospace; font-weight:700; font-size:14px; padding:10px; border:2px solid var(--ink); background:#fff; color:var(--ink);}
+  .samples{display:flex; gap:10px; margin-top:10px;}
+  .samples figure{flex:1; cursor:pointer; border:2px solid var(--ink); box-shadow:3px 3px 0 var(--ink); background:#fff;}
+  .samples figure.sel{outline:3px solid var(--green); outline-offset:1px;}
+  .samples img{width:100%; aspect-ratio:1; object-fit:cover; display:block;}
+  .samples figcaption{font-size:11px; font-weight:800; text-align:center; padding:5px 2px;}
+  #status{margin-top:12px; font-size:13px; font-weight:700; min-height:20px;}
+  #status.err{color:#c81e1e;}
+  #status.ok{color:var(--green);}
+  /* results */
+  #result{display:none; margin-top:6px;}
+  #result.show{display:block;}
+  #result .shot-thumb{width:100%; border:2px solid var(--ink); display:block;}
+  .answer{margin-top:14px;}
+  .answer h3{font-family:'Press Start 2P',monospace; font-size:11px; line-height:1.6; margin:16px 0 6px; color:var(--ink);}
+  .answer h3:first-child{margin-top:4px;}
+  .answer p{font-size:14px; margin-bottom:8px;}
+  .answer ul{margin:0 0 8px 18px; font-size:14px;}
+  .answer li{margin-bottom:5px;}
+  .answer .factbox{background:var(--green-soft); border:2px solid var(--ink); padding:10px 12px; font-size:14px;}
+  .answer .funbox{background:#fff3d6; border:2px solid var(--ink); padding:10px 12px; font-size:14px;}
+  .meta{font-size:12px; color:var(--ink-soft); margin-top:12px;}
+  .row{display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;}
+  .follow{display:flex; gap:8px; margin-top:16px;}
+  .follow input{flex:1; min-width:0; font-family:'JetBrains Mono',monospace; font-size:14px; padding:10px; border:2px solid var(--ink); background:#fff; color:var(--ink);}
+  .history{display:flex; gap:10px; margin-top:10px; overflow-x:auto; padding-bottom:4px;}
+  .history figure{flex:0 0 86px; cursor:pointer; border:2px solid var(--ink); background:#fff;}
+  .history img{width:100%; aspect-ratio:1; object-fit:cover; display:block;}
+  .history figcaption{font-size:10px; font-weight:700; padding:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .empty{font-size:13px; color:var(--ink-soft);}
+  footer{margin-top:28px; text-align:center; font-size:13px; color:var(--ink-soft);}
+  footer a{color:var(--ink); font-weight:700;}
+  .sig{margin-top:12px; font-size:11px; letter-spacing:.12em; font-weight:800;}
+  .spinner{display:inline-block; width:14px; height:14px; border:3px solid var(--ink); border-top-color:transparent; border-radius:50%; animation:spin .7s linear infinite; vertical-align:-2px; margin-right:6px;}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (max-width:480px){ .card{padding:13px;} button.primary{font-size:14px;} }
+</style>
+</head>
+<body>
+<header>
+  <svg class="lens" viewBox="0 0 92 92" aria-hidden="true">
+    <circle cx="46" cy="46" r="40" fill="#191918"/>
+    <circle cx="46" cy="46" r="32" fill="#2b6cff"/>
+    <circle cx="46" cy="46" r="24" fill="#7c5cff"/>
+    <circle cx="46" cy="46" r="16" fill="#191918"/>
+    <circle cx="46" cy="46" r="9" fill="#1e9e6a"/>
+    <circle cx="38" cy="36" r="5" fill="#fff" opacity=".85"/>
+    <rect x="42" y="2" width="8" height="10" fill="#ffb000"/>
+  </svg>
+  <h1>POINT<span class="rb">LEARN</span></h1>
+  <p class="mast-sub">Point your camera at <b>anything</b> — a rock, a plant, a building, a machine —<br>and learn what you're looking at.</p>
+  <div class="rainbow" aria-hidden="true"></div>
+</header>
+
+<main>
+  <!-- 01 CONNECT -->
+  <div class="card" id="connectCard">
+    <div class="card-head"><h2>Your balance</h2><span class="num">01 / CONNECT</span></div>
+    <p class="hint">Vision analysis runs on <b>your own Pollinations balance</b> — about a tenth of a cent per photo. Connect once (free account), then point &amp; learn as much as you like. We never see or store your key.</p>
+    <polli-connect id="polliConnect" app-key="pk_qserBXOnOUfC7SOs" budget="10" expiry="7"></polli-connect>
+    <p id="connStatus">○ Not connected — connect to analyze photos.</p>
+  </div>
+
+  <!-- 02 CAMERA -->
+  <div class="card" id="cameraCard">
+    <div class="card-head"><h2>Point &amp; shoot</h2><span class="num">02 / CAPTURE</span></div>
+    <div class="viewfinder" id="viewfinder">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <span class="live-dot" id="liveDot"><i></i> LIVE</span>
+      <video id="video" playsinline muted autoplay style="display:none"></video>
+      <img class="shot" id="shotImg" alt="Captured photo" style="display:none">
+      <div class="placeholder" id="placeholder">
+        <span class="big">📷 NO CAMERA YET</span>
+        <span style="font-size:13px">Open your camera, upload a photo,<br>or try a sample below.</span>
+      </div>
+    </div>
+    <div class="cam-buttons">
+      <button type="button" class="primary" id="camBtn">📷 OPEN CAMERA</button>
+      <button type="button" class="ghost" id="flipBtn" style="display:none">⇄ FLIP</button>
+      <button type="button" class="ghost" id="snapBtn" style="display:none">● CAPTURE</button>
+    </div>
+    <div class="cam-buttons">
+      <button type="button" class="ghost small" id="uploadBtn">⬆ UPLOAD A PHOTO</button>
+      <button type="button" class="ghost small" id="retakeBtn" style="display:none">↺ RETAKE</button>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" style="display:none">
+    <p class="hint" style="margin-top:12px">No camera? No problem — upload works on any device. Photos are resized in your browser and sent only to Pollinations for analysis.</p>
+
+    <label>Try a sample</label>
+    <div class="samples">
+      <figure data-sample="samples/rock.jpg" data-label="Canyon rock"><img src="samples/rock.jpg" alt="Layered sandstone rock formation"><figcaption>🪨 Canyon rock</figcaption></figure>
+      <figure data-sample="samples/flower.jpg" data-label="Poppy &amp; bee"><img src="samples/flower.jpg" alt="Red poppy flower with a bee"><figcaption>🌺 Poppy &amp; bee</figcaption></figure>
+      <figure data-sample="samples/building.jpg" data-label="Gothic cathedral"><img src="samples/building.jpg" alt="Gothic cathedral facade"><figcaption>⛪ Cathedral</figcaption></figure>
+    </div>
+  </div>
+
+  <!-- 03 LEARN -->
+  <div class="card" id="learnCard">
+    <div class="card-head"><h2>What to learn</h2><span class="num">03 / LEARN</span></div>
+    <label>Lens — what angle should the explanation take?</label>
+    <div class="seg" id="lensSeg">
+      <button type="button" data-value="auto" class="on">🔍 Auto</button>
+      <button type="button" data-value="nature">🌿 Nature</button>
+      <button type="button" data-value="geology">🪨 Rocks &amp; geology</button>
+      <button type="button" data-value="art">🎨 Art &amp; buildings</button>
+      <button type="button" data-value="food">🍎 Food</button>
+      <button type="button" data-value="tech">⚙️ Machines &amp; tech</button>
+      <button type="button" data-value="eli5">🧒 Explain like I'm 5</button>
+    </div>
+    <label for="modelSel">Vision model</label>
+    <select id="modelSel">
+      <option value="z-ai/glm-5.3-flash" selected>GLM 5.3 Flash — cheapest, fast</option>
+      <option value="openai/gpt-5.4-nano">GPT-5.4 Nano — quick &amp; sharp</option>
+      <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash — thorough</option>
+    </select>
+    <div class="cam-buttons">
+      <button type="button" class="primary" id="analyzeBtn" style="flex:1">✦ ANALYZE THIS PHOTO</button>
+    </div>
+    <div id="status" role="status"></div>
+
+    <div id="result">
+      <img class="shot-thumb" id="resultThumb" alt="Analyzed photo">
+      <div class="answer" id="answer"></div>
+      <p class="meta" id="usageMeta"></p>
+      <div class="row">
+        <button type="button" class="ghost small" id="listenBtn">🔊 LISTEN TO THIS</button>
+        <button type="button" class="ghost small" id="copyBtn">⧉ COPY EXPLANATION</button>
+      </div>
+      <audio id="audioPlayer" style="display:none" controls></audio>
+      <div class="follow">
+        <input id="followInput" type="text" placeholder="Ask a follow-up about this photo…" maxlength="300" autocomplete="off">
+        <button type="button" class="ghost" id="followBtn">ASK →</button>
+      </div>
+      <div id="followThread"></div>
+    </div>
+  </div>
+
+  <!-- 04 HISTORY -->
+  <div class="card">
+    <div class="card-head"><h2>Your discoveries</h2><span class="num">04 / HISTORY</span></div>
+    <p class="empty" id="historyEmpty">Nothing analyzed yet this session. Your discoveries will appear here — tap one to re-read it.</p>
+    <div class="history" id="history"></div>
+  </div>
+</main>
+
+<footer>
+  Built by <b>Onvavite</b> · Vision &amp; voice by Pollinations · Photos analyzed on demand, nothing uploaded or stored.<br>
+  <a href="https://pollinations.ai/?ref=badge"><img src="https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg" alt="Made with pollinations.ai" style="margin-top:10px;"></a><br>
+  <a href="https://pollinations.ai/apps">More apps on Pollinations</a> · <a href="https://enter.pollinations.ai">Pollinations</a>
+  <div class="sig">POINTLEARN · POINT · SHOOT · LEARN · 2026</div>
+</footer>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const API = 'https://gen.pollinations.ai/v1';
+const TTS_MODEL = 'microsoft/mai-voice-2.1-flash';
+
+let userApiKey = null;
+let stream = null, facingMode = 'environment';
+let currentImage = null;   // dataURL (JPEG, max 640px) of the photo under analysis
+let currentTitle = '';
+let conversation = [];     // [{role, content}] follow-up turns (text only; image re-sent each call)
+let historyItems = [];
+
+function setStatus(msg, kind){
+  const el = $('status'); el.textContent = msg; el.className = kind || '';
+}
+function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+/* tiny safe markdown: ## headings, **bold**, - bullets, paragraphs */
+function md(src){
+  const lines = src.split('\n'); let html = '', inList = false;
+  const flush = () => { if (inList){ html += '</ul>'; inList = false; } };
+  for (let raw of lines){
+    let line = raw.trim();
+    if (!line){ flush(); continue; }
+    if (line.startsWith('## ')){ flush(); html += '<h3>' + esc(line.slice(3)) + '</h3>'; continue; }
+    if (line.startsWith('# ')){ flush(); html += '<h3>' + esc(line.slice(2)) + '</h3>'; continue; }
+    if (line.startsWith('- ') || line.startsWith('* ')){
+      if (!inList){ html += '<ul>'; inList = true; }
+      html += '<li>' + inline(line.slice(2)) + '</li>'; continue;
+    }
+    flush(); html += '<p>' + inline(line) + '</p>';
+  }
+  flush(); return html;
+}
+function inline(s){
+  let out = esc(s);
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  return out;
+}
+function plainText(src){
+  return src.replace(/^#+\s*/gm,'').replace(/\*\*/g,'').replace(/^[-*]\s+/gm,'').replace(/\n+/g,' ').trim();
+}
+
+/* ---------- connect (Pollinations Pay / BYOP) ---------- */
+function refreshKey(){
+  const c = document.querySelector('polli-connect');
+  if (c && c.apiKey) userApiKey = c.apiKey;
+  const st = $('connStatus');
+  if (userApiKey){
+    st.textContent = '● Connected — analysis bills to your own Pollinations balance.';
+    st.classList.add('on'); $('connectCard').classList.add('lit'); $('connectCard').classList.remove('need');
+  }
+  return !!userApiKey;
+}
+window.addEventListener('DOMContentLoaded', () => {
+  const c = document.querySelector('polli-connect');
+  if (c){
+    c.addEventListener('change', refreshKey);
+    c.addEventListener('polli-connect-change', refreshKey);
+    setTimeout(refreshKey, 1500); setTimeout(refreshKey, 4000);
+  }
+});
+
+/* ---------- camera ---------- */
+function stopStream(){ if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; } $('liveDot').classList.remove('show'); }
+async function openCamera(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    setStatus('This browser has no camera API — upload a photo instead.', 'err'); return;
+  }
+  setStatus('Opening camera…');
+  try{
+    stopStream();
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false });
+    const v = $('video');
+    v.srcObject = stream; v.style.display = 'block';
+    $('shotImg').style.display = 'none'; $('placeholder').style.display = 'none';
+    $('liveDot').classList.add('show');
+    $('camBtn').textContent = '📷 CAMERA OPEN'; $('flipBtn').style.display = ''; $('snapBtn').style.display = '';
+    setStatus('Camera live — frame what you want to learn about, then CAPTURE.', 'ok');
+  }catch(e){
+    setStatus('Camera blocked or unavailable (' + (e.name || 'error') + ') — upload a photo instead.', 'err');
+  }
+}
+function captureFromVideo(){
+  const v = $('video');
+  if (!v.videoWidth){ setStatus('Camera is not ready yet — wait a second and try again.', 'err'); return; }
+  const c = document.createElement('canvas');
+  const scale = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
+  c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  setPhoto(c.toDataURL('image/jpeg', 0.72), 'Camera capture');
+  stopStream();
+  $('video').style.display = 'none';
+  $('camBtn').textContent = '📷 OPEN CAMERA'; $('flipBtn').style.display = 'none'; $('snapBtn').style.display = 'none';
+  setStatus('Photo captured — pick a lens and hit ANALYZE.', 'ok');
+}
+function downscaleFile(file, done){
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+  img.onload = () => {
+    const scale = Math.min(1, 640 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    done(c.toDataURL('image/jpeg', 0.72));
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); setStatus('Could not read that image file.', 'err'); };
+  img.src = url;
+}
+function setPhoto(dataUrl, title){
+  currentImage = dataUrl; currentTitle = title; conversation = [];
+  $('followThread').innerHTML = ''; $('followInput').value = '';
+  $('result').classList.remove('show');
+  const shot = $('shotImg'); shot.src = dataUrl; shot.style.display = 'block';
+  $('video').style.display = 'none'; $('placeholder').style.display = 'none';
+  $('retakeBtn').style.display = '';
+  document.querySelectorAll('.samples figure').forEach(f => f.classList.remove('sel'));
+  $('learnCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+$('camBtn').addEventListener('click', openCamera);
+$('flipBtn').addEventListener('click', async () => { facingMode = facingMode === 'environment' ? 'user' : 'environment'; await openCamera(); });
+$('snapBtn').addEventListener('click', captureFromVideo);
+$('retakeBtn').addEventListener('click', () => { $('shotImg').style.display = 'none'; $('placeholder').style.display = 'flex'; $('retakeBtn').style.display = 'none'; currentImage = null; $('result').classList.remove('show'); openCamera(); });
+$('uploadBtn').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  stopStream(); $('video').style.display = 'none';
+  downscaleFile(f, dataUrl => { setPhoto(dataUrl, f.name || 'Uploaded photo'); setStatus('Photo loaded — pick a lens and hit ANALYZE.', 'ok'); });
+  e.target.value = '';
+});
+document.querySelectorAll('.samples figure').forEach(fig => {
+  fig.addEventListener('click', async () => {
+    document.querySelectorAll('.samples figure').forEach(f => f.classList.remove('sel'));
+    fig.classList.add('sel');
+    setStatus('Loading sample photo…');
+    try{
+      const r = await fetch(fig.dataset.sample); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const blob = await r.blob();
+      downscaleFile(blob, dataUrl => { setPhoto(dataUrl, fig.dataset.label); setStatus('Sample loaded — pick a lens and hit ANALYZE.', 'ok'); });
+    }catch(e){ setStatus('Could not load the sample photo.', 'err'); }
+  });
+});
+
+/* ---------- lens ---------- */
+let lens = 'auto';
+const LENS_PROMPTS = {
+  auto: 'Identify what is in the photo and explain it clearly.',
+  nature: 'Focus on nature: identify the species, plant, animal or natural feature, its habitat, behaviour and role in its ecosystem.',
+  geology: 'Focus on geology like a field guide: identify the rock, mineral or landform, how it formed, its age and what it tells us about this landscape.',
+  art: 'Focus on art, architecture and design: identify the style, period, materials, techniques and the story behind what is shown.',
+  food: 'Focus on food: identify the dish or ingredients, where it comes from, how it is made and what to notice about it.',
+  tech: 'Focus on machines and technology: identify the device or mechanism, how it works, what each visible part does and what it is used for.',
+  eli5: 'Explain everything like the reader is five years old: very simple words, short sentences, fun comparisons, no jargon.'
+};
+$('lensSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#lensSeg button').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); lens = b.dataset.value;
+});
+
+/* ---------- analysis ---------- */
+function systemPrompt(){
+  return 'You are PointLearn, a friendly expert guide who explains what a camera sees. '
+    + LENS_PROMPTS[lens]
+    + ' Answer in English. Be specific about what is actually visible in this photo — never invent details you cannot see. '
+    + 'If the photo is unclear or shows nothing identifiable, say so plainly. Structure your answer exactly like this:\n'
+    + '## What you\'re looking at\nOne or two sentences naming the main subject.\n'
+    + '## Key facts\nThree short bullet points with the most interesting, true facts.\n'
+    + '## Learn more\nA short paragraph that teaches something deeper about it.\n'
+    + '## Fun fact\nOne surprising fact in one sentence.';
+}
+async function callVision(messages, maxTokens){
+  const model = $('modelSel').value;
+  const r = await fetch(API + '/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + userApiKey },
+    body: JSON.stringify({ model, messages, max_tokens: maxTokens || 900, temperature: 0.7 })
+  });
+  if (!r.ok){
+    let detail = '';
+    try{ const j = await r.json(); detail = (j.error && (j.error.message || j.error.code)) || ''; }catch(e){}
+    const err = new Error('HTTP ' + r.status + (detail ? ' — ' + detail : ''));
+    err.status = r.status; throw err;
+  }
+  return r.json();
+}
+function friendlyError(e){
+  if (e.status === 401) return 'Not authorized — please reconnect your Pollinations account below.';
+  if (e.status === 402) return 'Your Pollinations balance is empty for this model — add a little pollen at enter.pollinations.ai, or try another model.';
+  if (e.status === 429) return 'Pollinations is rate-limiting right now — wait a few seconds and try again.';
+  return 'Analysis failed (' + (e.message || 'network error') + ') — check your connection and try again.';
+}
+function titleFrom(answer){
+  const m = answer.match(/## What you're looking at\s*\n([^\n]+)/) || answer.match(/([^\n]{10,80})/);
+  let t = m ? m[1].replace(/[*#]/g,'').trim() : 'Discovery';
+  return t.length > 60 ? t.slice(0, 57) + '…' : t;
+}
+function addToHistory(answer){
+  const item = { thumb: currentImage, title: titleFrom(answer), answer, image: currentImage };
+  historyItems.unshift(item);
+  $('historyEmpty').style.display = 'none';
+  const fig = document.createElement('figure');
+  fig.innerHTML = '<img alt=""><figcaption></figcaption>';
+  fig.querySelector('img').src = item.thumb;
+  fig.querySelector('figcaption').textContent = item.title;
+  fig.addEventListener('click', () => {
+    currentImage = item.image; currentTitle = item.title;
+    $('resultThumb').src = item.image; $('answer').innerHTML = md(item.answer);
+    $('result').classList.add('show');
+    $('shotImg').src = item.image; $('shotImg').style.display = 'block';
+    $('video').style.display = 'none'; $('placeholder').style.display = 'none';
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  $('history').prepend(fig);
+}
+async function analyze(){
+  if (!currentImage){ setStatus('Take or upload a photo first.', 'err'); return; }
+  if (!refreshKey()){
+    setStatus('Connect your Pollinations account first — vision analysis bills to your own balance.', 'err');
+    const card = $('connectCard'); card.classList.add('need');
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => card.classList.remove('need'), 1200);
+    return;
+  }
+  const btn = $('analyzeBtn');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>ANALYZING…';
+  setStatus('Looking closely at your photo…');
+  const messages = [
+    { role: 'system', content: systemPrompt() },
+    { role: 'user', content: [
+      { type: 'text', text: 'Explain what this photo shows.' },
+      { type: 'image_url', image_url: { url: currentImage } }
+    ]}
+  ];
+  try{
+    const data = await callVision(messages, 900);
+    const answer = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || '').trim();
+    if (!answer) throw new Error('empty response from the model');
+    conversation = [ { role: 'user', content: 'Explain what this photo shows.' }, { role: 'assistant', content: answer } ];
+    $('resultThumb').src = currentImage;
+    $('answer').innerHTML = md(answer);
+    const u = data.usage || {};
+    $('usageMeta').textContent = 'Model: ' + $('modelSel').value
+      + (u.prompt_tokens ? ' · ' + u.prompt_tokens + ' prompt + ' + u.completion_tokens + ' completion tokens' : '')
+      + ' · billed to your Pollinations balance.';
+    $('result').classList.add('show');
+    $('audioPlayer').style.display = 'none'; $('audioPlayer').removeAttribute('src');
+    setStatus('Done — here is what your camera sees.', 'ok');
+    addToHistory(answer);
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }catch(e){
+    setStatus(friendlyError(e), 'err');
+  }finally{
+    btn.disabled = false; btn.textContent = '✦ ANALYZE THIS PHOTO';
+  }
+}
+$('analyzeBtn').addEventListener('click', analyze);
+
+/* ---------- follow-up ---------- */
+async function askFollowUp(){
+  const q = $('followInput').value.trim();
+  if (!q){ setStatus('Type a follow-up question first.', 'err'); return; }
+  if (!currentImage || !conversation.length){ setStatus('Analyze a photo first, then ask about it.', 'err'); return; }
+  if (!refreshKey()){ setStatus('Reconnect your Pollinations account to ask a follow-up.', 'err'); return; }
+  const btn = $('followBtn'); btn.disabled = true; btn.textContent = '…';
+  const thread = $('followThread');
+  const qEl = document.createElement('p'); qEl.innerHTML = '<b>You:</b> ' + esc(q);
+  qEl.style.cssText = 'margin-top:12px; font-size:14px;'; thread.appendChild(qEl);
+  const aEl = document.createElement('p'); aEl.innerHTML = '<span class="spinner"></span>Thinking…';
+  aEl.style.cssText = 'font-size:14px; margin-top:6px;'; thread.appendChild(aEl);
+  const messages = [
+    { role: 'system', content: systemPrompt() + ' Keep follow-up answers short (2–4 sentences) and only about this photo.' },
+    { role: 'user', content: [
+      { type: 'text', text: 'Explain what this photo shows.' },
+      { type: 'image_url', image_url: { url: currentImage } }
+    ]},
+    ...conversation.slice(1),
+    { role: 'user', content: q }
+  ];
+  try{
+    const data = await callVision(messages, 400);
+    const answer = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || '').trim();
+    if (!answer) throw new Error('empty response from the model');
+    conversation.push({ role: 'user', content: q }, { role: 'assistant', content: answer });
+    aEl.innerHTML = '<b>PointLearn:</b> ' + inline(answer);
+    $('followInput').value = '';
+  }catch(e){
+    aEl.textContent = 'Could not answer: ' + friendlyError(e);
+  }finally{
+    btn.disabled = false; btn.textContent = 'ASK →';
+  }
+}
+$('followBtn').addEventListener('click', askFollowUp);
+$('followInput').addEventListener('keydown', e => { if (e.key === 'Enter') askFollowUp(); });
+
+/* ---------- listen (TTS) & copy ---------- */
+$('listenBtn').addEventListener('click', async () => {
+  const text = plainText($('answer').innerText || '');
+  if (!text){ setStatus('Nothing to read yet — analyze a photo first.', 'err'); return; }
+  if (!refreshKey()){ setStatus('Connect your Pollinations account to listen.', 'err'); return; }
+  const btn = $('listenBtn'); btn.disabled = true; btn.textContent = '🔊 GENERATING AUDIO…';
+  try{
+    const r = await fetch(API + '/audio/speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + userApiKey },
+      body: JSON.stringify({ model: TTS_MODEL, input: text.slice(0, 900) })
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    const player = $('audioPlayer');
+    player.src = URL.createObjectURL(blob); player.style.display = 'block';
+    await player.play();
+    setStatus('Playing the explanation.', 'ok');
+  }catch(e){
+    setStatus('Could not generate audio (' + (e.message || 'error') + ').', 'err');
+  }finally{
+    btn.disabled = false; btn.textContent = '🔊 LISTEN TO THIS';
+  }
+});
+$('copyBtn').addEventListener('click', async () => {
+  const text = $('answer').innerText || '';
+  try{ await navigator.clipboard.writeText(text); setStatus('Explanation copied to clipboard.', 'ok'); }
+  catch(e){ setStatus('Copy blocked by the browser — select the text manually.', 'err'); }
+});
+</script>
+</body>
+</html>
